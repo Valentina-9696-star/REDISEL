@@ -1,0 +1,36 @@
+{
+  "section_views": {
+    "promo": 2,
+    "products": 5,
+    "contacts": 2,
+    "about": 1,
+    "prices": 1,
+    "delivery": 1
+  },
+  "product_views": {
+    "0": 4,
+    "2": 1
+  },
+  "file_downloads": {
+    "0": 1
+  },
+  "daily_stats": {
+    "2025-10-03": {
+      "section_views": {
+        "promo": 2,
+        "products": 5,
+        "contacts": 2,
+        "about": 1,
+        "prices": 1,
+        "delivery": 1
+      },
+      "product_views": {
+        "0": 4,
+        "2": 1
+      },
+      "file_downloads": {
+        "0": 1
+      }
+    }
+  }
+}
