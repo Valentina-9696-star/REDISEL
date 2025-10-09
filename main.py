@@ -35,6 +35,8 @@ ADMIN_IDS = [713476634, 418384595, 960452498]
 
 # Словарь для хранения последних message_id меню
 user_menu_messages = {}
+# Словарь для хранения состояния поиска по товарам
+user_product_search = {}
 
 
 # Функция для проверки администратора
@@ -42,12 +44,27 @@ def is_admin(user_id: int) -> bool:
     return user_id in ADMIN_IDS
 
 
-# Функция для преобразования !!текст!! в цитаты
+# Функция для преобразования !!текст!! в цитаты и поддержки HTML разметки
 def format_text_with_quotes(text: str) -> str:
     # Заменяем !!текст!! на <blockquote expandable>текст</blockquote>
     pattern = r'!!(.*?)!!'
     formatted_text = re.sub(pattern, r'<blockquote expandable>\1</blockquote>', text)
     return formatted_text
+
+
+# Функция для числовой сортировки товаров по названию
+def numeric_sort_key(product_name):
+    """
+    Преобразует название товара в числовой ключ для сортировки.
+    Сравнивает каждую цифру по порядку.
+    """
+    # Удаляем все нецифровые символы и преобразуем в число
+    # Если название не содержит цифр, возвращаем очень большое число чтобы такие товары шли в конец
+    digits = ''.join(filter(str.isdigit, product_name))
+    if digits:
+        return int(digits)
+    else:
+        return float('inf')  # Нечисловые названия идут в конец
 
 
 # Функции для работы со статистикой
@@ -98,7 +115,7 @@ def update_section_stats(section_name):
 
 
 def update_product_stats(product_index):
-    """Обновление статистики просмотров товаров"""
+    """Обновление статистика просмотров товаров"""
     stats = load_stats()
     today = str(date.today())
 
@@ -222,10 +239,22 @@ def load_texts():
     try:
         if os.path.exists(TEXTS_FILE):
             with open(TEXTS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                texts = json.load(f)
+                # Проверяем наличие всех необходимых ключей
+                default_texts = get_default_texts()
+                for key in default_texts:
+                    if key not in texts:
+                        texts[key] = default_texts[key]
+                return texts
     except Exception as e:
         logger.error(f"Ошибка загрузки текстов: {e}")
-    # Тексты по умолчанию
+
+    # Возвращаем тексты по умолчанию
+    return get_default_texts()
+
+
+def get_default_texts():
+    """Тексты по умолчанию"""
     return {
         "about": """<b>🏭 RE:DIESEL - ЭКСПЕРТЫ ПО ФОРСУНКАМ COMMON RAIL 🏭</b>
 
@@ -235,13 +264,16 @@ def load_texts():
 
 <blockquote expandable>🔥 Бесплатная доставка - заберем/привезем ваши форсунки из любой точки РФ</blockquote>
 <blockquote expandable>🔥 Фиксированная цена - ремонт по фиксированной цене с учетом запчастей</blockquote>
-<blockquote expandable>🔥 Подарок - дарим ремонт одной форсунки БЕСПЛАТНО при ремонте полного комплекта</blockquote>""",
+<blockquote expandable>🔥 Подарок - дарим ремонт одной форсунки БЕСПЛАТНО при ремонт полного комплекта</blockquote>""",
 
         "promo": """<b>⚠️ АКЦИИ ⚠️</b>
-<blockquote expandable>🔥 Хотите ремонт форсунок за 5400 руб/шт ?</blockquote>""",
+<blockquote expandable>🔥 Хотите ремонт форсунки за 5400 руб/шт ?</blockquote>""",
 
         "prices": """<b>💰 НАШ ПРАЙС 💰</b>
 <blockquote expandable>⚠️ На текущий момент мы ремонтируем форсунки Common Rail системы BOSCH</blockquote>""",
+
+        "products": """<b>📚 СПРАВОЧНИК ФОРСУНОК</b>
+<blockquote expandable>Здесь вы найдете техническую информацию по различным типам форсунок Common Rail</blockquote>""",
 
         "delivery": """<b>🚚 БЕСПЛАТНАЯ ДОСТАВКА ПО ВСЕЙ РОССИИ 🚚</b>
 <blockquote expandable>Мы заберем и доставим ваши форсунки абсолютно бесплатно!</blockquote>""",
@@ -330,6 +362,7 @@ def get_texts_keyboard():
             [InlineKeyboardButton(text="🏢 Текст 'О НАС'", callback_data="edit_about")],
             [InlineKeyboardButton(text="🎁 Текст 'АКЦИИ'", callback_data="edit_promo")],
             [InlineKeyboardButton(text="💎 Текст 'ЦЕНЫ'", callback_data="edit_prices")],
+            [InlineKeyboardButton(text="📚 Текст 'СПРАВОЧНИК'", callback_data="edit_products")],
             [InlineKeyboardButton(text="🚚 Текст 'ДОСТАВКА'", callback_data="edit_delivery")],
             [InlineKeyboardButton(text="📞 Текст 'КОНТАКТЫ'", callback_data="edit_contacts")],
             [InlineKeyboardButton(text="🔙 В АДМИНКУ", callback_data="admin_panel")]
@@ -344,7 +377,6 @@ def get_products_management_keyboard():
         inline_keyboard=[
             [InlineKeyboardButton(text="➕ ДОБАВИТЬ ТОВАР", callback_data="add_product")],
             [InlineKeyboardButton(text="📋 СПИСОК ТОВАРОВ", callback_data="list_products")],
-            [InlineKeyboardButton(text="✏️ РЕДАКТИРОВАТЬ ТОВАР", callback_data="edit_products")],
             [InlineKeyboardButton(text="❌ УДАЛИТЬ ТОВАР", callback_data="delete_products")],
             [InlineKeyboardButton(text="🔙 В АДМИНКУ", callback_data="admin_panel")]
         ]
@@ -352,26 +384,64 @@ def get_products_management_keyboard():
     return keyboard
 
 
-# Клавиатура со списком товаров для пользователей
-def get_products_keyboard():
-    products = load_products()
+# Клавиатура со списком товаров для пользователей (с пагинацией)
+def get_products_keyboard(page=0, search_query=None):
+    # Сортируем товары по числовому значению названия
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+
+    # Применяем поиск если есть запрос
+    if search_query:
+        products = [p for p in products if search_query.lower() in p['name'].lower()]
+
+    items_per_page = 10
+    start_idx = page * items_per_page
+    end_idx = start_idx + items_per_page
+
+    total_pages = (len(products) + items_per_page - 1) // items_per_page
+
     keyboard = InlineKeyboardMarkup(inline_keyboard=[])
 
-    for i, product in enumerate(products):
+    # Добавляем товары текущей страницы
+    for i in range(start_idx, min(end_idx, len(products))):
+        product = products[i]
         keyboard.inline_keyboard.append([
             InlineKeyboardButton(text=product['name'], callback_data=f"product_{i}")
+        ])
+
+    # Добавляем кнопки пагинации
+    pagination_buttons = []
+    if page > 0:
+        pagination_buttons.append(
+            InlineKeyboardButton(text="⬅️ Назад", callback_data=f"products_page_{page - 1}_{search_query or ''}"))
+
+    if end_idx < len(products):
+        pagination_buttons.append(
+            InlineKeyboardButton(text="Вперед ➡️", callback_data=f"products_page_{page + 1}_{search_query or ''}"))
+
+    if pagination_buttons:
+        keyboard.inline_keyboard.append(pagination_buttons)
+
+    # Добавляем кнопку поиска
+    keyboard.inline_keyboard.append([
+        InlineKeyboardButton(text="🔍 Поиск форсунки", callback_data="search_products")
+    ])
+
+    # Добавляем кнопку "К ТОВАРАМ" после поиска
+    if search_query:
+        keyboard.inline_keyboard.append([
+            InlineKeyboardButton(text="📚 К ТОВАРАМ", callback_data="products")
         ])
 
     keyboard.inline_keyboard.append([
         InlineKeyboardButton(text="🔙 ГЛАВНОЕ МЕНЮ", callback_data="main_menu")
     ])
 
-    return keyboard
+    return keyboard, len(products), page, total_pages
 
 
 # Клавиатура для выбора товара для редактирования
 def get_edit_products_keyboard():
-    products = load_products()
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
     keyboard = InlineKeyboardMarkup(inline_keyboard=[])
 
     for i, product in enumerate(products):
@@ -388,7 +458,7 @@ def get_edit_products_keyboard():
 
 # Клавиатура для выбора товара для удаления
 def get_delete_products_keyboard():
-    products = load_products()
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
     keyboard = InlineKeyboardMarkup(inline_keyboard=[])
 
     for i, product in enumerate(products):
@@ -471,6 +541,10 @@ class TextEditStates(StatesGroup):
     waiting_for_text = State()
 
 
+class SearchStates(StatesGroup):
+    waiting_for_query = State()
+
+
 # ==================== ОСНОВНЫЕ ОБРАБОТЧИКИ ====================
 
 @dp.message(Command("start"))
@@ -530,18 +604,110 @@ async def prices_handler(callback: types.CallbackQuery):
 @dp.callback_query(F.data == "products")
 async def products_handler(callback: types.CallbackQuery):
     update_section_stats("products")
-    products = load_products()
+    texts = load_texts()
+    # Сортируем товары по числовому значению названия
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+
+    # Используем get() для безопасного доступа к ключу
+    products_base_text = texts.get("products",
+                                   "📚 <b>СПРАВОЧНИК ФОРСУНОК</b>\n\n<blockquote expandable>Здесь вы найдете техническую информацию по различным типам форсунок Common Rail</blockquote>")
 
     if not products:
-        products_text = "📦 <b>ТОВАРЫ</b>\n\n<blockquote expandable>На данный момент товары отсутствуют</blockquote>"
+        products_text = products_base_text + "\n\n<blockquote expandable>На данный момент товары отсутствуют</blockquote>"
         products_photo_path = os.path.join(LOGOS_DIR, "СПРАВОЧНИК.jpg")
         await update_menu_message(callback.message.chat.id, products_photo_path, products_text, get_main_menu())
     else:
-        products_text = "📦 <b>ТОВАРЫ</b>\n\n<blockquote expandable>Выберите товар для подробной информации:</blockquote>"
+        products_text = products_base_text + "\n\n<blockquote expandable>Выберите товар для подробной информации:</blockquote>"
         products_photo_path = os.path.join(LOGOS_DIR, "СПРАВОЧНИК.jpg")
-        await update_menu_message(callback.message.chat.id, products_photo_path, products_text, get_products_keyboard())
+        keyboard, total_count, current_page, total_pages = get_products_keyboard()
+
+        # Добавляем информацию о пагинации
+        if total_pages > 1:
+            products_text += f"\n\nСтраница {current_page + 1} из {total_pages} (всего товаров: {total_count})"
+
+        await update_menu_message(callback.message.chat.id, products_photo_path, products_text, keyboard)
 
     await callback.answer()
+
+
+# Обработчик пагинации товаров
+@dp.callback_query(F.data.startswith("products_page_"))
+async def products_page_handler(callback: types.CallbackQuery):
+    try:
+        parts = callback.data.split("_")
+        page = int(parts[2])
+        search_query = parts[3] if len(parts) > 3 else None
+
+        if search_query == "None":
+            search_query = None
+
+        texts = load_texts()
+        products_base_text = texts.get("products",
+                                       "📚 <b>СПРАВОЧНИК ФОРСУНОК</b>\n\n<blockquote expandable>Здесь вы найдете техническую информацию по различным типам форсунок Common Rail</blockquote>")
+        products_text = products_base_text + "\n\n<blockquote expandable>Выберите товар для подробной информации:</blockquote>"
+        products_photo_path = os.path.join(LOGOS_DIR, "СПРАВОЧНИК.jpg")
+        keyboard, total_count, current_page, total_pages = get_products_keyboard(page, search_query)
+
+        # Добавляем информацию о пагинации
+        if total_pages > 1:
+            products_text += f"\n\nСтраница {current_page + 1} из {total_pages} (всего товаров: {total_count})"
+
+        if search_query:
+            products_text += f"\n\n🔍 Результаты поиска по запросу: '{search_query}'"
+
+        await update_menu_message(callback.message.chat.id, products_photo_path, products_text, keyboard)
+    except Exception as e:
+        logger.error(f"Ошибка в пагинации: {e}")
+        await callback.answer("❌ Ошибка при загрузке страницы")
+    await callback.answer()
+
+
+# Обработчик поиска товаров
+@dp.callback_query(F.data == "search_products")
+async def search_products_handler(callback: types.CallbackQuery, state: FSMContext):
+    await state.set_state(SearchStates.waiting_for_query)
+    await update_menu_message(
+        chat_id=callback.message.chat.id,
+        photo_path="",  # несуществующий путь, чтобы отправить текст
+        caption="🔍 <b>ПОИСК ФОРСУНКИ</b>\n\nВведите артикул форсунки для поиска:",
+        reply_markup=InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="🔙 ОТМЕНА", callback_data="products")]
+            ]
+        )
+    )
+    await callback.answer()
+
+
+# Обработчик ввода запроса для поиска
+@dp.message(SearchStates.waiting_for_query)
+async def process_search_query(message: types.Message, state: FSMContext):
+    search_query = message.text.strip()
+    if not search_query:
+        await message.answer("❌ Введите текст для поиска")
+        return
+
+    await state.clear()
+
+    texts = load_texts()
+    products_base_text = texts.get("products",
+                                   "📚 <b>СПРАВОЧНИК ФОРСУНОК</b>\n\n<blockquote expandable>Здесь вы найдете техническую информацию по различным типам форсунок Common Rail</blockquote>")
+    products_text = products_base_text + f"\n\n🔍 <b>Результаты поиска по запросу:</b> '{search_query}'"
+    products_photo_path = os.path.join(LOGOS_DIR, "СПРАВОЧНИК.jpg")
+    keyboard, total_count, current_page, total_pages = get_products_keyboard(0, search_query)
+
+    if total_count == 0:
+        products_text += "\n\n❌ Товары не найдены"
+        # Создаем клавиатуру с кнопками для навигации
+        keyboard = InlineKeyboardMarkup(
+            inline_keyboard=[
+                [InlineKeyboardButton(text="📚 К ТОВАРАМ", callback_data="products")],
+                [InlineKeyboardButton(text="🔍 ПОИСК ФОРСУНКИ", callback_data="search_products")],
+                [InlineKeyboardButton(text="🔙 ГЛАВНОЕ МЕНЮ", callback_data="main_menu")]
+            ]
+        )
+
+    await update_menu_message(message.chat.id, products_photo_path, products_text, keyboard)
 
 
 @dp.callback_query(F.data == "delivery")
@@ -557,7 +723,7 @@ async def delivery_handler(callback: types.CallbackQuery):
 async def contacts_handler(callback: types.CallbackQuery):
     update_section_stats("contacts")
     texts = load_texts()
-    contacts_photo_path = os.path.join(LOGOS_DIR, "КОНТАКТЫ.jpg")
+    contacts_photo_path = os.path.join(LOGOS_DIR, "CONTACTS.jpg")
     await update_menu_message(callback.message.chat.id, contacts_photo_path, texts["contacts"], get_main_menu())
     await callback.answer()
 
@@ -693,8 +859,16 @@ async def edit_texts_handler(callback: types.CallbackQuery):
 <pre>🏢 О НАС: {len(texts['about'])} символов</pre>
 <pre>🎁 АКЦИИ: {len(texts['promo'])} символов</pre>
 <pre>💎 ЦЕНЫ: {len(texts['prices'])} символов</pre>
+<pre>📚 СПРАВОЧНИК: {len(texts['products'])} символов</pre>
 <pre>🚚 ДОСТАВКА: {len(texts['delivery'])} символов</pre>
-<pre>📞 КОНТАКТЫ: {len(texts['contacts'])} символов</pre>"""
+<pre>📞 КОНТАКТЫ: {len(texts['contacts'])} символов</pre>
+
+<b>💡 Подсказка по форматированию:</b>
+- <b>Жирный текст</b>: оберните текст в &lt;b&gt;текст&lt;/b&gt;
+- <i>Курсив</i>: оберните текст в &lt;i&gt;текст&lt;/i&gt;
+- <u>Подчеркнутый</u>: оберните текст в &lt;u&gt;текст&lt;/u&gt;
+- 🔗 Ссылка: &lt;a href="URL"&gt;текст ссылки&lt;/a&gt;
+- ❗ Цитата: оберните текст в !!текст!!"""
 
     await update_menu_message(callback.message.chat.id, os.path.join(LOGOS_DIR, "ADMIN.jpg"), texts_info,
                               get_texts_keyboard())
@@ -718,14 +892,24 @@ async def edit_text_start(callback: types.CallbackQuery, state: FSMContext):
         "about": "О НАС",
         "promo": "АКЦИИ",
         "prices": "ЦЕНЫ",
+        "products": "СПРАВОЧНИК",
         "delivery": "ДОСТАВКА",
         "contacts": "КОНТАКТЫ"
     }
 
+    # Безопасный доступ к тексту
+    current_text = texts.get(text_type, "")
+
     await callback.message.edit_text(
-        f"📝 <b>Редактирование текста '{text_names[text_type]}'</b>\n\n"
-        f"Текущий текст:\n{texts[text_type]}\n\n"
-        "Отправьте новый текст (используйте !!текст!! для создания цитат):",
+        f"📝 <b>Редактирование текста '{text_names.get(text_type, text_type)}'</b>\n\n"
+        f"Текущий текст:\n{current_text}\n\n"
+        "Отправьте новый текст:\n\n"
+        "<b>💡 Подсказка по форматированию:</b>\n"
+        "- <b>Жирный текст</b>: оберните текст в &lt;b&gt;текст&lt;/b&gt;\n"
+        "- <i>Курсив</i>: оберните текст в &lt;i&gt;текст&lt;/i&gt;\n"
+        "- <u>Подчеркнутый</u>: оберните текст в &lt;u&gt;текст&lt;/u&gt;\n"
+        "- 🔗 Ссылка: &lt;a href=\"URL\"&gt;текст ссылки&lt;/a&gt;\n"
+        "- ❗ Цитата: оберните текст в !!текст!!",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text="🔙 ОТМЕНА", callback_data="cancel_edit")]]
@@ -769,7 +953,7 @@ async def manage_products_handler(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = load_products()
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
     products_info = f"""<b>🛍️ УПРАВЛЕНИЕ ТОВАРАМИ</b>
 
 <blockquote expandable>Всего товаров: {len(products)}</blockquote>"""
@@ -788,7 +972,7 @@ async def add_product_start(callback: types.CallbackQuery, state: FSMContext):
 
     await state.set_state(ProductStates.waiting_for_name)
     await callback.message.edit_text(
-        "📝 Введите название товара:",
+        "📝 Введите название товара (артикул форсунки):",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text="🔙 ОТМЕНА", callback_data="cancel_add")]]
         )
@@ -899,12 +1083,12 @@ async def list_products(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = load_products()
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
 
     if not products:
         text = "📦 Список товаров пуст"
     else:
-        text = "📦 <b>СПИСОК ТОВАРОВ:</b>\n\n"
+        text = "📦 <b>СПИСОК ТОВАРОВ (отсортировано по артикулу):</b>\n\n"
         for i, product in enumerate(products, 1):
             text += f"{i}. <b>{product['name']}</b>\n"
             text += f"   Марка: {product.get('brand', 'Не указана')}\n"
@@ -927,7 +1111,7 @@ async def edit_products_handler(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = load_products()
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
 
     if not products:
         await callback.message.edit_text(
@@ -978,7 +1162,7 @@ async def edit_product_selected(callback: types.CallbackQuery, state: FSMContext
 async def process_edit_name(message: types.Message, state: FSMContext):
     data = await state.get_data()
     product_index = data["product_index"]
-    products = load_products()
+    products = data["products"]
     product = products[product_index]
 
     if message.text != "-":
@@ -1025,9 +1209,7 @@ async def process_edit_brand(message: types.Message, state: FSMContext):
     await state.update_data(products=products)
     await state.set_state(EditProductStates.waiting_for_image)
 
-    await message.answer(
-        "🖼️ Отправьте новое фото товара (или любой текст чтобы оставить текущее):"
-    )
+    await message.answer("🖼️ Отправьте новое фото товара (или любой текст чтобы оставить текущее):")
 
 
 @dp.message(EditProductStates.waiting_for_image)
@@ -1059,9 +1241,7 @@ async def process_edit_image(message: types.Message, state: FSMContext):
     await state.update_data(products=products)
     await state.set_state(EditProductStates.waiting_for_file)
 
-    await message.answer(
-        "📎 Отправьте новый файл для товара (или любой текст чтобы оставить текущий):"
-    )
+    await message.answer("📎 Отправьте новый файл для товара (или любой текст чтобы оставить текущий):")
 
 
 @dp.message(EditProductStates.waiting_for_file)
@@ -1121,7 +1301,7 @@ async def delete_products_handler(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = load_products()
+    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
 
     if not products:
         await callback.message.edit_text(
