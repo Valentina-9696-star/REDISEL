@@ -1,26 +1,32 @@
 [
   {
-    "name": "0445120123",
-    "description": "✅ Арт. 0445120123 \n \n⚠️ Кросс-номера: 4937065 / 0986AD1048 / (АЗПИ) А-04-024--00-00-00\n \n🚛 Применение: КАМАЗ, ПАЗ двс Cummins ISBe, ISDe 4.5/6.7 ЕВРО-3\n \n \n#️⃣ Состав форсунки \nМультипликатор: F00RJ02130\nРаспылитель: 0 433 175 481\nГайка распылителя: F 00R J00 841\nЭлектромагнит: F 00R J02 697\nШарик клапана: F 00V C05 001\n \n‼️ Штуцер (коннектор): F 00R J01 620",
-    "brand": "BOSCH",
-    "image_path": "product_images/AgACAgIAAxkBAAICImjfmIQxiYdktbQMHONvRuHCWk2XAAKT9zEbTAL5SkBKOUp2ornEAQADAgADeQADNgQ.jpg",
-    "file_path": "product_files/BQACAgIAAxkBAAICJGjfmJffyn7jOsjKmVjP3IK60Yo8AAINlwACTAL5SrH3fxxuiXwdNgQ_0445120123.pdf",
-    "file_name": "0445120123.pdf"
-  },
-  {
-    "name": "0445120142",
-    "description": "✅ Арт. 0445110376 \n \n⚠️ Кросс-номера: 5258744, 5309291, 0445110594\n \n🚛 Применение: Газель двс ISF2.8 \n \n \n#️⃣ Состав форсунки \nМультипликатор: F 00V C01 383\nРаспылитель: 0 433 172 168\nГайка распылителя: F 00V C14 012\nЭлектромагнит: F 00V C30 318\nШарик клапана: F 00V C05 009 / F 00V C05 006\n \n‼️ Штуцер (коннектор): отсутствует\n \n!!🪙 Стоимость ремонта: 7900 рублей* \n     *-запчасти, ремонт, доставка!!",
-    "brand": "BOSCH",
+    "id": 739536,
+    "number": "1",
+    "name": "1 1",
+    "description": "1",
+    "brand": "1",
     "image_path": "",
-    "file_path": "product_files/BQACAgIAAxkBAAICOmjfnJXN9_tohdl6xBZ5Gh1P6IfsAAJrlwACTAL5SizAe1OXlyPaNgQ_0445120142.pdf",
-    "file_name": "0445120142.pdf"
+    "file_path": "",
+    "file_name": ""
   },
   {
-    "name": "0445120007",
-    "description": "✅ Арт. 0445120007 \n \n⚠️ Кросс-номера: 0445120273 / 0445120212 / 4897271 / 2830221 / 2830224 / 2830957 / 5255184 / 5263307 \n \n🚛 Применение: DAF, Case, New Holland, Dongfeng, Ford, Iveco, НЕФАЗ, ПАЗ, Volkswagen двс Cummins \n \n \n#️⃣ Состав форсунки \nМультипликатор: F 00R J00 339\nРаспылитель: 0 433 175 271\nГайка распылителя: F 00R J00 841\nЭлектромагнит: F 00R J02 697\nШарик клапана: F 00V C05 001\n \n‼️ Штуцер (коннектор): F 00R J00 414\n \n!! 🪙 Стоимость ремонта: 7900 рублей* \n     *-запчасти, ремонт, доставка !!",
-    "brand": "BOSCH",
-    "image_path": "product_images/AgACAgIAAxkBAAICQmjfnNj5i5uzktk8QeJKnQwqQ1imAALV9zEbTAL5SngnqcaTLYekAQADAgADeQADNgQ.jpg",
-    "file_path": "product_files/BQACAgIAAxkBAAICRGjfnOdLrVRtI1OMJiBl3eLROdyQAAJylwACTAL5SsBj_JGy3q0KNgQ_0445120007.pdf",
-    "file_name": "0445120007.pdf"
+    "id": 583345,
+    "number": "2",
+    "name": "2 текст",
+    "description": "2",
+    "brand": "2",
+    "image_path": "",
+    "file_path": "",
+    "file_name": ""
+  },
+  {
+    "id": 373816,
+    "number": "123",
+    "name": "123 ㅤ",
+    "description": "умеи",
+    "brand": "еьеи",
+    "image_path": "",
+    "file_path": "",
+    "file_name": ""
   }
 ]
