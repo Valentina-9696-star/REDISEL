@@ -3,6 +3,7 @@ import asyncio
 import os
 import json
 import re
+import random
 from datetime import date
 
 from aiogram import Bot, Dispatcher, types, F
@@ -52,19 +53,20 @@ def format_text_with_quotes(text: str) -> str:
     return formatted_text
 
 
-# Функция для числовой сортировки товаров по названию
-def numeric_sort_key(product_name):
+# Функция для числовой сортировки товаров по номеру
+def numeric_sort_key(product):
     """
-    Преобразует название товара в числовой ключ для сортировки.
-    Сравнивает каждую цифру по порядку.
+    Преобразует номер товара в числовой ключ для сортировки.
+    Сравнивает только цифровую часть номера.
     """
-    # Удаляем все нецифровые символы и преобразуем в число
-    # Если название не содержит цифр, возвращаем очень большое число чтобы такие товары шли в конец
-    digits = ''.join(filter(str.isdigit, product_name))
-    if digits:
-        return int(digits)
+    # Используем поле 'number' для сортировки
+    if 'number' in product and product['number']:
+        try:
+            return int(product['number'])
+        except (ValueError, TypeError):
+            return float('inf')  # Нечисловые номера идут в конец
     else:
-        return float('inf')  # Нечисловые названия идут в конец
+        return float('inf')  # Товары без номера идут в конец
 
 
 # Функции для работы со статистикой
@@ -114,7 +116,7 @@ def update_section_stats(section_name):
     save_stats(stats)
 
 
-def update_product_stats(product_index):
+def update_product_stats(product_id):
     """Обновление статистика просмотров товаров"""
     stats = load_stats()
     today = str(date.today())
@@ -124,16 +126,16 @@ def update_product_stats(product_index):
         stats["daily_stats"][today] = {"section_views": {}, "product_views": {}, "file_downloads": {}}
 
     # Обновление общей статистики
-    stats["product_views"][str(product_index)] = stats["product_views"].get(str(product_index), 0) + 1
+    stats["product_views"][str(product_id)] = stats["product_views"].get(str(product_id), 0) + 1
 
     # Обновление дневной статистики
-    stats["daily_stats"][today]["product_views"][str(product_index)] = stats["daily_stats"][today]["product_views"].get(
-        str(product_index), 0) + 1
+    stats["daily_stats"][today]["product_views"][str(product_id)] = stats["daily_stats"][today]["product_views"].get(
+        str(product_id), 0) + 1
 
     save_stats(stats)
 
 
-def update_download_stats(product_index):
+def update_download_stats(product_id):
     """Обновление статистики скачиваний файлов"""
     stats = load_stats()
     today = str(date.today())
@@ -143,12 +145,12 @@ def update_download_stats(product_index):
         stats["daily_stats"][today] = {"section_views": {}, "product_views": {}, "file_downloads": {}}
 
     # Обновление общей статистики
-    stats["file_downloads"][str(product_index)] = stats["file_downloads"].get(str(product_index), 0) + 1
+    stats["file_downloads"][str(product_id)] = stats["file_downloads"].get(str(product_id), 0) + 1
 
     # Обновление дневной статистики
-    stats["daily_stats"][today]["file_downloads"][str(product_index)] = stats["daily_stats"][today][
-                                                                            "file_downloads"].get(str(product_index),
-                                                                                                  0) + 1
+    stats["daily_stats"][today]["file_downloads"][str(product_id)] = stats["daily_stats"][today][
+                                                                         "file_downloads"].get(str(product_id),
+                                                                                               0) + 1
 
     save_stats(stats)
 
@@ -187,11 +189,11 @@ def get_stats_summary():
         # Сортируем по количеству просмотров
         sorted_products = sorted(stats["product_views"].items(), key=lambda x: x[1], reverse=True)
 
-        for product_index, count in sorted_products[:5]:  # Топ-5 товаров
+        for product_id, count in sorted_products[:5]:  # Топ-5 товаров
             try:
-                index = int(product_index)
-                if index < len(products):
-                    product_name = products[index]['name']
+                product = next((p for p in products if str(p.get('id')) == product_id), None)
+                if product:
+                    product_name = product['name']
                     summary += f"  {product_name}: {count} просмотров\n"
             except (ValueError, IndexError):
                 continue
@@ -208,11 +210,11 @@ def get_stats_summary():
 
         # Топ скачиваемых файлов
         sorted_downloads = sorted(stats["file_downloads"].items(), key=lambda x: x[1], reverse=True)
-        for product_index, count in sorted_downloads[:3]:  # Топ-3 файла
+        for product_id, count in sorted_downloads[:3]:  # Топ-3 файла
             try:
-                index = int(product_index)
-                if index < len(products):
-                    product_name = products[index]['name']
+                product = next((p for p in products if str(p.get('id')) == product_id), None)
+                if product:
+                    product_name = product['name']
                     summary += f"  {product_name}: {count} скачиваний\n"
             except (ValueError, IndexError):
                 continue
@@ -298,7 +300,12 @@ def load_products():
     try:
         if os.path.exists(PRODUCTS_FILE):
             with open(PRODUCTS_FILE, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                products = json.load(f)
+                # Добавляем ID для старых товаров, если их нет
+                for product in products:
+                    if 'id' not in product:
+                        product['id'] = random.randint(100000, 999999)
+                return products
     except Exception as e:
         logger.error(f"Ошибка загрузки товаров: {e}")
     return []
@@ -312,6 +319,15 @@ def save_products(products):
     except Exception as e:
         logger.error(f"Ошибка сохранения товаров: {e}")
         return False
+
+
+def find_product_by_id(product_id):
+    """Найти товар по ID"""
+    products = load_products()
+    for product in products:
+        if product.get('id') == product_id:
+            return product
+    return None
 
 
 # Создание папок
@@ -386,8 +402,8 @@ def get_products_management_keyboard():
 
 # Клавиатура со списком товаров для пользователей (с пагинацией)
 def get_products_keyboard(page=0, search_query=None):
-    # Сортируем товары по числовому значению названия
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    # Сортируем товары по числовому значению номера
+    products = sorted(load_products(), key=numeric_sort_key)
 
     # Применяем поиск если есть запрос
     if search_query:
@@ -404,8 +420,10 @@ def get_products_keyboard(page=0, search_query=None):
     # Добавляем товары текущей страницы
     for i in range(start_idx, min(end_idx, len(products))):
         product = products[i]
+        # Отображаем номер и название товара
+        display_name = f"{product['name']}".strip()
         keyboard.inline_keyboard.append([
-            InlineKeyboardButton(text=product['name'], callback_data=f"product_{i}")
+            InlineKeyboardButton(text=display_name, callback_data=f"product_{product['id']}")
         ])
 
     # Добавляем кнопки пагинации
@@ -441,12 +459,13 @@ def get_products_keyboard(page=0, search_query=None):
 
 # Клавиатура для выбора товара для редактирования
 def get_edit_products_keyboard():
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    products = sorted(load_products(), key=numeric_sort_key)
     keyboard = InlineKeyboardMarkup(inline_keyboard=[])
 
-    for i, product in enumerate(products):
+    for product in products:
+        display_name = f"{product.get('number', '')} {product['name']}".strip()
         keyboard.inline_keyboard.append([
-            InlineKeyboardButton(text=product['name'], callback_data=f"edit_product_{i}")
+            InlineKeyboardButton(text=display_name, callback_data=f"edit_product_{product['id']}")
         ])
 
     keyboard.inline_keyboard.append([
@@ -458,12 +477,13 @@ def get_edit_products_keyboard():
 
 # Клавиатура для выбора товара для удаления
 def get_delete_products_keyboard():
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    products = sorted(load_products(), key=numeric_sort_key)
     keyboard = InlineKeyboardMarkup(inline_keyboard=[])
 
-    for i, product in enumerate(products):
+    for product in products:
+        display_name = f"{product.get('number', '')} {product['name']}".strip()
         keyboard.inline_keyboard.append([
-            InlineKeyboardButton(text=product['name'], callback_data=f"delete_product_{i}")
+            InlineKeyboardButton(text=display_name, callback_data=f"delete_product_{product['id']}")
         ])
 
     keyboard.inline_keyboard.append([
@@ -474,10 +494,10 @@ def get_delete_products_keyboard():
 
 
 # Клавиатура для детальной страницы товара
-def get_product_detail_keyboard(product_index):
+def get_product_detail_keyboard(product_id):
     keyboard = InlineKeyboardMarkup(
         inline_keyboard=[
-            [InlineKeyboardButton(text="📥 СКАЧАТЬ ТЕСТ-ПЛАН", callback_data=f"download_{product_index}")],
+            [InlineKeyboardButton(text="📥 СКАЧАТЬ ТЕСТ-ПЛАН", callback_data=f"download_{product_id}")],
             [InlineKeyboardButton(text="🔙 К ТОВАРАМ", callback_data="products")],
             [InlineKeyboardButton(text="🔙 ГЛАВНОЕ МЕНЮ", callback_data="main_menu")]
         ]
@@ -522,6 +542,7 @@ async def update_menu_message(chat_id: int, photo_path: str, caption: str, reply
 # ==================== СОСТОЯНИЯ FSM ====================
 
 class ProductStates(StatesGroup):
+    waiting_for_number = State()  # Новое состояние для номера товара
     waiting_for_name = State()
     waiting_for_description = State()
     waiting_for_brand = State()
@@ -530,6 +551,7 @@ class ProductStates(StatesGroup):
 
 
 class EditProductStates(StatesGroup):
+    waiting_for_number = State()
     waiting_for_name = State()
     waiting_for_description = State()
     waiting_for_brand = State()
@@ -605,8 +627,8 @@ async def prices_handler(callback: types.CallbackQuery):
 async def products_handler(callback: types.CallbackQuery):
     update_section_stats("products")
     texts = load_texts()
-    # Сортируем товары по числовому значению названия
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    # Сортируем товары по числовому значению номера
+    products = sorted(load_products(), key=numeric_sort_key)
 
     # Используем get() для безопасного доступа к ключу
     products_base_text = texts.get("products",
@@ -617,7 +639,7 @@ async def products_handler(callback: types.CallbackQuery):
         products_photo_path = os.path.join(LOGOS_DIR, "СПРАВОЧНИК.jpg")
         await update_menu_message(callback.message.chat.id, products_photo_path, products_text, get_main_menu())
     else:
-        products_text = products_base_text + "\n\n<blockquote expandable>Выберите товар для подробной информации:</blockquote>"
+        products_text = products_base_text + ""
         products_photo_path = os.path.join(LOGOS_DIR, "СПРАВОЧНИК.jpg")
         keyboard, total_count, current_page, total_pages = get_products_keyboard()
 
@@ -741,20 +763,20 @@ async def main_menu_handler(callback: types.CallbackQuery):
 
 @dp.callback_query(F.data.startswith("product_"))
 async def product_detail_handler(callback: types.CallbackQuery):
-    products = load_products()
-    product_index = int(callback.data.split("_")[1])
+    product_id = int(callback.data.split("_")[1])
+    product = find_product_by_id(product_id)
 
-    if product_index >= len(products):
+    if not product:
         await callback.answer("❌ Товар не найден")
         return
 
     # Обновляем статистику просмотра товара
-    update_product_stats(product_index)
-
-    product = products[product_index]
+    update_product_stats(product_id)
 
     # Формируем текст товара
     product_text = f"<b>{product['name']}</b>\n\n"
+    if product.get('number'):
+        product_text += f"<b>Номер:</b> {product['number']}\n"
     product_text += f"<b>Марка:</b> {product.get('brand', 'Не указана')}\n\n"
     product_text += f"<b>Описание:</b>\n{product['description']}"
 
@@ -765,14 +787,14 @@ async def product_detail_handler(callback: types.CallbackQuery):
             chat_id=callback.message.chat.id,
             photo=photo,
             caption=product_text,
-            reply_markup=get_product_detail_keyboard(product_index),
+            reply_markup=get_product_detail_keyboard(product_id),
             parse_mode="HTML"
         )
     else:
         await bot.send_message(
             chat_id=callback.message.chat.id,
             text=product_text,
-            reply_markup=get_product_detail_keyboard(product_index),
+            reply_markup=get_product_detail_keyboard(product_id),
             parse_mode="HTML"
         )
 
@@ -783,17 +805,15 @@ async def product_detail_handler(callback: types.CallbackQuery):
 
 @dp.callback_query(F.data.startswith("download_"))
 async def download_file_handler(callback: types.CallbackQuery):
-    products = load_products()
-    product_index = int(callback.data.split("_")[1])
+    product_id = int(callback.data.split("_")[1])
+    product = find_product_by_id(product_id)
 
-    if product_index >= len(products):
+    if not product:
         await callback.answer("❌ Товар не найден")
         return
 
     # Обновляем статистику скачиваний
-    update_download_stats(product_index)
-
-    product = products[product_index]
+    update_download_stats(product_id)
 
     if product.get('file_path') and os.path.exists(product['file_path']):
         file = FSInputFile(product['file_path'])
@@ -953,7 +973,7 @@ async def manage_products_handler(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    products = sorted(load_products(), key=numeric_sort_key)
     products_info = f"""<b>🛍️ УПРАВЛЕНИЕ ТОВАРАМИ</b>
 
 <blockquote expandable>Всего товаров: {len(products)}</blockquote>"""
@@ -970,9 +990,11 @@ async def add_product_start(callback: types.CallbackQuery, state: FSMContext):
         await callback.answer("❌ Нет доступа")
         return
 
-    await state.set_state(ProductStates.waiting_for_name)
+    await state.set_state(ProductStates.waiting_for_number)
     await callback.message.edit_text(
-        "📝 Введите название товара (артикул форсунки):",
+        "🔢 <b>Введите номер товара (только цифры):</b>\n\n"
+        "Этот номер будет использоваться для сортировки товаров.",
+        parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text="🔙 ОТМЕНА", callback_data="cancel_add")]]
         )
@@ -981,9 +1003,33 @@ async def add_product_start(callback: types.CallbackQuery, state: FSMContext):
 
 
 # Обработчики состояний добавления товара
+@dp.message(ProductStates.waiting_for_number)
+async def process_product_number(message: types.Message, state: FSMContext):
+    number = message.text.strip()
+
+    # Проверяем, что введены только цифры
+    if not number.isdigit():
+        await message.answer(
+            "❌ <b>Номер товара должен содержать только цифры!</b>\n\nПожалуйста, введите номер товара (только цифры):",
+            parse_mode="HTML")
+        return
+
+    await state.update_data(number=number)
+    await state.set_state(ProductStates.waiting_for_name)
+    await message.answer("📝 <b>Введите название товара (текстовая часть):</b>\n\nЭта часть не влияет на сортировку.",
+                         parse_mode="HTML")
+
+
 @dp.message(ProductStates.waiting_for_name)
 async def process_product_name(message: types.Message, state: FSMContext):
-    await state.update_data(name=message.text)
+    name = message.text.strip()
+    data = await state.get_data()
+    number = data.get('number', '')
+
+    # Сохраняем полное название как комбинацию номера и текста
+    full_name = f"{number} {name}"
+
+    await state.update_data(name=full_name, display_name=name)
     await state.set_state(ProductStates.waiting_for_description)
     await message.answer("📄 Введите описание товара:")
 
@@ -1042,6 +1088,8 @@ async def process_product_file(message: types.Message, state: FSMContext):
 
     # Создаем объект товара
     product = {
+        "id": random.randint(100000, 999999),
+        "number": product_data["number"],
         "name": product_data["name"],
         "description": product_data["description"],
         "brand": product_data["brand"],
@@ -1057,6 +1105,7 @@ async def process_product_file(message: types.Message, state: FSMContext):
     if save_products(products):
         await message.answer(
             f"✅ Товар успешно добавлен!\n\n"
+            f"<b>Номер:</b> {product['number']}\n"
             f"<b>Название:</b> {product['name']}\n"
             f"<b>Марка:</b> {product['brand']}\n"
             f"<b>Файл:</b> {product['file_name'] if product['file_name'] else 'Не приложен'}",
@@ -1083,14 +1132,15 @@ async def list_products(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    products = sorted(load_products(), key=numeric_sort_key)
 
     if not products:
         text = "📦 Список товаров пуст"
     else:
-        text = "📦 <b>СПИСОК ТОВАРОВ (отсортировано по артикулу):</b>\n\n"
+        text = "📦 <b>СПИСОК ТОВАРОВ (отсортировано по номеру):</b>\n\n"
         for i, product in enumerate(products, 1):
             text += f"{i}. <b>{product['name']}</b>\n"
+            text += f"   Номер: {product.get('number', 'Не указан')}\n"
             text += f"   Марка: {product.get('brand', 'Не указана')}\n"
             text += f"   Файл: {product.get('file_name', 'Нет')}\n"
             text += f"   Описание: {product['description'][:50]}...\n\n"
@@ -1111,7 +1161,7 @@ async def edit_products_handler(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    products = sorted(load_products(), key=numeric_sort_key)
 
     if not products:
         await callback.message.edit_text(
@@ -1134,22 +1184,20 @@ async def edit_product_selected(callback: types.CallbackQuery, state: FSMContext
         await callback.answer("❌ Нет доступа")
         return
 
-    product_index = int(callback.data.split("_")[2])
-    products = load_products()
+    product_id = int(callback.data.split("_")[2])
+    product = find_product_by_id(product_id)
 
-    if product_index >= len(products):
+    if not product:
         await callback.answer("❌ Товар не найден")
         return
 
-    product = products[product_index]
-
-    await state.update_data(product_index=product_index)
-    await state.set_state(EditProductStates.waiting_for_name)
+    await state.update_data(product_id=product_id, product=product)
+    await state.set_state(EditProductStates.waiting_for_number)
 
     await callback.message.edit_text(
         f"📝 <b>Редактирование товара:</b> {product['name']}\n\n"
-        f"Текущее название: <b>{product['name']}</b>\n\n"
-        "Введите новое название (или отправьте '-' чтобы оставить текущее):",
+        f"Текущий номер: <b>{product.get('number', 'Не указан')}</b>\n\n"
+        "Введите новый номер (только цифры, или отправьте '-' чтобы оставить текущий):",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(
             inline_keyboard=[[InlineKeyboardButton(text="🔙 ОТМЕНА", callback_data="cancel_edit_product")]]
@@ -1158,17 +1206,54 @@ async def edit_product_selected(callback: types.CallbackQuery, state: FSMContext
     await callback.answer()
 
 
+@dp.message(EditProductStates.waiting_for_number)
+async def process_edit_number(message: types.Message, state: FSMContext):
+    data = await state.get_data()
+    product_id = data["product_id"]
+    product = data["product"]
+
+    new_number = message.text.strip()
+
+    if new_number != "-":
+        # Проверяем, что введены только цифры
+        if not new_number.isdigit():
+            await message.answer(
+                "❌ <b>Номер товара должен содержать только цифры!</b>\n\nПожалуйста, введите номер товара (только цифры):",
+                parse_mode="HTML")
+            return
+
+        # Обновляем номер
+        product["number"] = new_number
+
+    await state.update_data(product=product)
+    await state.set_state(EditProductStates.waiting_for_name)
+
+    # Извлекаем текстовую часть из текущего названия
+    current_name = product["name"]
+    if product.get('number'):
+        # Удаляем номер из названия чтобы получить текстовую часть
+        text_part = current_name.replace(product['number'], '').strip()
+    else:
+        text_part = current_name
+
+    await message.answer(
+        f"Текущее название (текстовая часть): {text_part}\n\n"
+        "Введите новое название (текстовая часть, или отправьте '-' чтобы оставить текущее):"
+    )
+
+
 @dp.message(EditProductStates.waiting_for_name)
 async def process_edit_name(message: types.Message, state: FSMContext):
     data = await state.get_data()
-    product_index = data["product_index"]
-    products = data["products"]
-    product = products[product_index]
+    product_id = data["product_id"]
+    product = data["product"]
 
     if message.text != "-":
-        product["name"] = message.text
+        # Обновляем название
+        number = product.get('number', '')
+        product["name"] = f"{number} {message.text}".strip()
 
-    await state.update_data(products=products)
+    await state.update_data(product=product)
     await state.set_state(EditProductStates.waiting_for_description)
 
     await message.answer(
@@ -1180,14 +1265,13 @@ async def process_edit_name(message: types.Message, state: FSMContext):
 @dp.message(EditProductStates.waiting_for_description)
 async def process_edit_description(message: types.Message, state: FSMContext):
     data = await state.get_data()
-    product_index = data["product_index"]
-    products = data["products"]
-    product = products[product_index]
+    product_id = data["product_id"]
+    product = data["product"]
 
     if message.text != "-":
         product["description"] = message.text
 
-    await state.update_data(products=products)
+    await state.update_data(product=product)
     await state.set_state(EditProductStates.waiting_for_brand)
 
     await message.answer(
@@ -1199,14 +1283,13 @@ async def process_edit_description(message: types.Message, state: FSMContext):
 @dp.message(EditProductStates.waiting_for_brand)
 async def process_edit_brand(message: types.Message, state: FSMContext):
     data = await state.get_data()
-    product_index = data["product_index"]
-    products = data["products"]
-    product = products[product_index]
+    product_id = data["product_id"]
+    product = data["product"]
 
     if message.text != "-":
         product["brand"] = message.text
 
-    await state.update_data(products=products)
+    await state.update_data(product=product)
     await state.set_state(EditProductStates.waiting_for_image)
 
     await message.answer("🖼️ Отправьте новое фото товара (или любой текст чтобы оставить текущее):")
@@ -1215,9 +1298,8 @@ async def process_edit_brand(message: types.Message, state: FSMContext):
 @dp.message(EditProductStates.waiting_for_image)
 async def process_edit_image(message: types.Message, state: FSMContext):
     data = await state.get_data()
-    product_index = data["product_index"]
-    products = data["products"]
-    product = products[product_index]
+    product_id = data["product_id"]
+    product = data["product"]
 
     # Обработка нового фото
     if message.photo:
@@ -1238,7 +1320,7 @@ async def process_edit_image(message: types.Message, state: FSMContext):
         await bot.download_file(file_path, image_path)
         product["image_path"] = image_path
 
-    await state.update_data(products=products)
+    await state.update_data(product=product)
     await state.set_state(EditProductStates.waiting_for_file)
 
     await message.answer("📎 Отправьте новый файл для товара (или любой текст чтобы оставить текущий):")
@@ -1247,9 +1329,8 @@ async def process_edit_image(message: types.Message, state: FSMContext):
 @dp.message(EditProductStates.waiting_for_file)
 async def process_edit_file(message: types.Message, state: FSMContext):
     data = await state.get_data()
-    product_index = data["product_index"]
-    products = data["products"]
-    product = products[product_index]
+    product_id = data["product_id"]
+    product = data["product"]
 
     # Обработка нового файла
     if message.document:
@@ -1271,10 +1352,18 @@ async def process_edit_file(message: types.Message, state: FSMContext):
         product["file_path"] = file_path
         product["file_name"] = file_name
 
+    # Сохраняем изменения в списке товаров
+    products = load_products()
+    for i, p in enumerate(products):
+        if p.get('id') == product_id:
+            products[i] = product
+            break
+
     # Сохраняем изменения
     if save_products(products):
         await message.answer(
             f"✅ Товар успешно обновлен!\n\n"
+            f"<b>Номер:</b> {product.get('number', 'Не указан')}\n"
             f"<b>Название:</b> {product['name']}\n"
             f"<b>Марка:</b> {product.get('brand', 'Не указана')}\n"
             f"<b>Файл:</b> {product.get('file_name', 'Не приложен')}",
@@ -1301,7 +1390,7 @@ async def delete_products_handler(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    products = sorted(load_products(), key=lambda x: numeric_sort_key(x['name']))
+    products = sorted(load_products(), key=numeric_sort_key)
 
     if not products:
         await callback.message.edit_text(
@@ -1324,14 +1413,18 @@ async def delete_product_selected(callback: types.CallbackQuery):
         await callback.answer("❌ Нет доступа")
         return
 
-    product_index = int(callback.data.split("_")[2])
+    product_id = int(callback.data.split("_")[2])
     products = load_products()
 
-    if product_index >= len(products):
+    product = None
+    for p in products:
+        if p.get('id') == product_id:
+            product = p
+            break
+
+    if not product:
         await callback.answer("❌ Товар не найден")
         return
-
-    product = products[product_index]
 
     # Удаляем связанные файлы
     if product.get('image_path') and os.path.exists(product['image_path']):
@@ -1347,7 +1440,7 @@ async def delete_product_selected(callback: types.CallbackQuery):
             logger.warning(f"Не удалось удалить файл товара: {e}")
 
     # Удаляем товар из списка
-    del products[product_index]
+    products = [p for p in products if p.get('id') != product_id]
 
     if save_products(products):
         await callback.message.edit_text(
